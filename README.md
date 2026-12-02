@@ -1,60 +1,142 @@
-# 🦉 OImageScan
+<h1 align="center">🦉 OImageScan</h1>
+
+<p align="center"><b>Container Image / Layer Inspector</b><br/>
+docker save / OCI tar · manifest · layers · build history · risky-file scan</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0c10?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Category-Forensics%20/%20DFIR-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Part%20of-OwlSec%20Toolkit-7b5ea7?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Version-1.0-cyan?style=flat-square"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
-> **OImageScan** — Container image/layer inspector (reads image tar/manifest) ║
+<p align="center">
+  <a href="https://github.com/owlsecx/OImageScan/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://owlsec.org"><b>owlsec.org</b></a>
+</p>
 
 ---
 
-> ⚠️ **AUTHORISED USE ONLY** — Use only on systems you own or have explicit written permission to test. Unauthorised use is illegal.
+> ⚠️ **AUTHORISED USE ONLY** — Inspect only container images you own or have authorisation to examine. Unauthorised use is illegal.
 
 ---
 
 ## 📌 Overview
 
-OImageScan — Container image/layer inspector (reads image tar/manifest). Container Image / Layer Inspector Reads a "docker save" (or OCI) image tarball entirely with the standard library: archive/tar for the outer archive and each layer, compress/gzip for gzipped layers, encoding/json for manifest.json and the image config. Reports the manifest and config, per-layer sizes, a reconstructed build history, and a content scan for risky files (setuid/setgid, world-writable, secrets, SSH material, shell history).
+> 🔓 **OImageScan is fully open source.** The complete source code is published in
+> this repository under the GNU GPL-3.0. Nothing is hidden: read it, build it, audit it.
+
+OImageScan is an offline container image / layer inspector written in Go. A docker save tarball is a goldmine of secrets, shell history and leftover build junk, but most scanners want a running daemon. I wanted a pure offline inspector: open the tar, walk the layers, surface risky files and the build history, and grade it. Reports export as txt, Markdown, JSON, CSV or SARIF where applicable, and everything runs as one static binary with no third-party modules.
+
+---
+
+## 💭 Why I built this
+
+A docker save tarball is a goldmine of secrets, shell history and leftover build junk, but most scanners want a running daemon. I wanted a pure offline inspector: open the tar, walk the layers, surface risky files and the build history, and grade it. That is OImageScan.
+
+— Khaled.s.Haddad
 
 ---
 
 ## ✨ Features
 
-- Inspect container images from tar/manifest inputs
-- Enumerate layers, history and embedded filesystem clues
-- Surface risky files, secrets and misconfig markers
-- Offline analysis without needing a running daemon
-- Structured findings for supply-chain review
-- Export inventories suitable for CI gates
+- Inspect **docker save** / OCI tar images with no daemon
+- Manifest, layer sizes, build history and risky-file content scan
+- Flags shell history, keys, and other leftovers
+- Interactive views and a synthetic in-memory demo
+- Built-in self-test
+- Standard library only — one static binary, fully offline
 
 ---
 
 ## ⚙️ Requirements
 
 - **Linux**
-- **Go 1.21+** (stdlib only; `CGO_ENABLED=0`)
+- From source: Go 1.22 or newer (standard library only)
+
+---
+
+## 📥 Install / Download
+
+**Prebuilt Linux x86-64 binary** — download `OImageScan` from the
+[v1.0 release](https://github.com/owlsecx/OImageScan/releases/tag/v1.0):
+
+```bash
+chmod +x OImageScan
+./OImageScan
+```
+
+**From source:**
+
+```bash
+git clone https://github.com/owlsecx/OImageScan.git
+cd OImageScan
+go build -o OImageScan .
+./OImageScan
+# or install it into your Go bin directory:
+go install github.com/owlsecx/OImageScan@latest
+```
 
 ---
 
 ## 🚀 Usage
 
 ```bash
-go build -ldflags="-s -w" -o OImageScan OImageScan.go
-./OImageScan --help
-./OImageScan --input image.tar
-./OImageScan --input image.tar --format json --output layers.json
-./OImageScan --demo
+# inspect a docker-save / OCI tar
+OImageScan --input image.tar
+
+# risky-file scan only
+OImageScan --input image.tar --scan
+
+# summary + build history
+OImageScan --input image.tar --summary --history
+
+# synthetic example image, built in memory
+OImageScan --demo
 ```
+
+Run `OImageScan` with no flags for the interactive menu. `--help` lists every flag.
+---
+
+## 🗂️ Project layout
+
+```
+main.go      flags, "analyse all", entry point
+ui.go        colours, banner, prompts and tables
+image.go     tar / manifest / config loading and layer sizing
+scan.go      the risky-file content scan
+render.go    the summary / layers / history / risks views
+tui.go       interactive menu and per-section actions
+help.go      in-app help pages
+selftest.go  a synthetic demo image and self-tests
+```
+
+---
+
+## 🔍 Transparency
+
+OImageScan is fully open source: the complete code is in this repository, so you can
+read exactly what it does. **No telemetry, no analytics, no licence check-in.**
+It uses only the Go standard library. Verify it yourself — read the source.
+
+Release signing, GPL compliance and vulnerability reporting:
+[**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)
+
+---
+
+## 🤝 Feedback
+
+Found a bug or have an idea? Open an
+[issue](https://github.com/owlsecx/OImageScan/issues). Pull requests are welcome.
 
 ---
 
 ## 📦 Part of OwlSec Toolkit
 
-This tool is part of the **OwlSec** suite — a collection of 275+ security and privacy tools.
+OImageScan is part of the **OwlSec Toolkit**: 275+ original security and privacy
+tools, shipped in [Owl OS](https://github.com/owlsecx/owl-os).
 
 🔗 [owlsec.org](https://owlsec.org)
 
@@ -62,8 +144,6 @@ This tool is part of the **OwlSec** suite — a collection of 275+ security and 
 
 ## ©️ License
 
-**GNU General Public License v3.0** — © 2026 Owlsec LLC
+© 2026 Khaled.s.Haddad / Owlsec LLC
 
-This tool is free software: its full source code is published in this repository and you may study, modify and redistribute it under the GPL-3.0.
-
-> Other OwlSec tools are separate, independent programs under their own terms; many remain proprietary.
+Released under the [GNU General Public License v3.0](LICENSE).
