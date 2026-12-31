@@ -38,14 +38,17 @@ func usage() {
 	fmt.Println("    No Docker daemon required — it reads the tar directly.")
 	fmt.Println()
 	sec("INPUT")
-	fmt.Println("    --input FILE      image tarball (docker save -o img.tar IMAGE)")
-	fmt.Println("    --pcap FILE       alias for --input")
+	fmt.Println("    --input FILE      image archive: docker save -o img.tar IMAGE, or an OCI layout as tar")
 	fmt.Println()
 	sec("SECTIONS (default: all)")
 	fmt.Println("    --summary         manifest + config only")
 	fmt.Println("    --layers          layer sizes only")
 	fmt.Println("    --history         build history only")
 	fmt.Println("    --scan            risky-file scan only")
+	fmt.Println()
+	sec("REPORT")
+	fmt.Println("    --output FILE     save every section to FILE; the ending gives the format")
+	fmt.Println("    --format FMT      txt | json | csv | html")
 	fmt.Println()
 	sec("GENERAL")
 	fmt.Println("    --no-color  --demo  --selftest  --version  -h/--help")
@@ -54,38 +57,53 @@ func usage() {
 	fmt.Println("    docker save -o nginx.tar nginx:latest && " + APPNAME + " --input nginx.tar")
 	fmt.Println("    " + APPNAME + " --input app.tar --scan")
 	fmt.Println("    " + APPNAME + " --input app.tar --summary --history")
+	fmt.Println("    " + APPNAME + " --input app.tar --output app.html")
 	fmt.Println("    " + APPNAME + " --demo")
+	fmt.Println()
+	fmt.Println("    Exit codes: 0 done · 1 error, or a layer that could not be read · 2 wrong option")
 	fmt.Println()
 	rule()
 }
 
-func analyzeAll(p string, summary, layers, history, scan bool) int {
-	m, err := loadManifest(p)
+func analyzeAll(p string, summary, layers, history, scan bool, format, output string) int {
+	r, err := buildReport(p, scan)
 	if err != nil {
 		errMsg(err.Error())
 		return 1
 	}
-	cfg := loadConfig(p, m)
-	if summary {
-		header("Image Summary")
-		renderSummary(p, m, cfg)
-	}
-	if layers {
-		header("Layers")
-		renderLayers(p, m)
-	}
-	if history {
-		header("Build History")
-		renderHistory(cfg)
-	}
-	if scan {
-		header("Risky-File Scan")
-		risks, entries, err := scanRisks(p, m)
-		if err != nil {
+	if format != "" || output != "" {
+		if err := save(r, format, output); err != nil {
 			errMsg(err.Error())
 			return 1
 		}
-		renderRisks(risks, entries, len(m.Layers))
+		if output != "" && output != "-" {
+			okMsg("Report: " + output)
+		}
+	} else {
+		for _, im := range r.Images {
+			if len(r.Images) > 1 {
+				header("Image " + im.name())
+			}
+			if summary {
+				header("Image Summary")
+				renderSummary(im)
+			}
+			if layers {
+				header("Layers")
+				renderLayers(im)
+			}
+			if history {
+				header("Build History")
+				renderHistory(im)
+			}
+			if scan {
+				header("Risky-File Scan")
+				renderRisks(im)
+			}
+		}
+	}
+	if r.incomplete() {
+		return 1
 	}
 	return 0
 }
@@ -102,9 +120,17 @@ func main() {
 		fDemo  = flag.Bool("demo", false, "")
 		fSelf  = flag.Bool("selftest", false, "")
 		fVer   = flag.Bool("version", false, "")
+		fFmt   = flag.String("format", "", "")
+		fOut   = flag.String("output", "", "")
 	)
 	flag.Usage = usage
 	flag.Parse()
+	if *fIn == "" && flag.NArg() == 1 {
+		*fIn = flag.Arg(0)
+	} else if flag.NArg() > 0 {
+		errMsg("unexpected argument " + flag.Arg(flag.NArg()-1))
+		os.Exit(2)
+	}
 	if *fNoCol {
 		noColor = true
 	}
@@ -119,23 +145,30 @@ func main() {
 	case *fSelf:
 		os.Exit(runSelfTest())
 	case *fDemo:
-		path, cleanup, err := writeDemoImage()
+		demo, cleanup, err := writeDemoImage()
 		if err != nil {
 			errMsg(err.Error())
 			os.Exit(1)
 		}
-		defer cleanup()
-		banner()
-		info("synthetic docker-save image: " + path)
-		os.Exit(analyzeAll(path, true, true, true, true))
+		if *fFmt == "" && *fOut == "" {
+			banner()
+			info("synthetic docker-save image: " + demo)
+		}
+		code := analyzeAll(demo, true, true, true, true, *fFmt, *fOut)
+		cleanup()
+		os.Exit(code)
 	case in != "":
 		// default: all sections unless a specific one is requested
 		any := *fSum || *fLay || *fHis || *fScan
-		banner()
-		if any {
-			os.Exit(analyzeAll(in, *fSum, *fLay, *fHis, *fScan))
+		if *fFmt == "" && *fOut == "" {
+			banner()
+		} else {
+			any = false // a saved report holds every section
 		}
-		os.Exit(analyzeAll(in, true, true, true, true))
+		if any {
+			os.Exit(analyzeAll(in, *fSum, *fLay, *fHis, *fScan, "", ""))
+		}
+		os.Exit(analyzeAll(in, true, true, true, true, *fFmt, *fOut))
 	default:
 		interactive()
 	}

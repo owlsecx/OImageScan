@@ -103,45 +103,37 @@ func runSelfTest() int {
 			fmt.Println("  " + col("[✘] ", R) + col(name, W) + col("  "+detail, GY))
 		}
 	}
-	path, cleanup, err := writeDemoImage()
+	demo, cleanup, err := writeDemoImage()
 	if err != nil {
 		errMsg(err.Error())
 		return 1
 	}
 	defer cleanup()
 
-	m, err := loadManifest(path)
-	ck("manifest.json parses", err == nil && m != nil, fmt.Sprint(err))
-	if m == nil {
-		errMsg("cannot continue without manifest")
+	rep, err := buildReport(demo, true)
+	ck("archive parses", err == nil && rep != nil && len(rep.Images) == 1, fmt.Sprint(err))
+	if err != nil {
 		return 1
 	}
-	ck("one layer referenced", len(m.Layers) == 1, fmt.Sprint(m.Layers))
-	ck("repo tag present", len(m.RepoTags) == 1 && m.RepoTags[0] == "demo/owl:latest", fmt.Sprint(m.RepoTags))
-
-	cfg := loadConfig(path, m)
-	ck("config: architecture amd64", cfg.Architecture == "amd64", cfg.Architecture)
-	ck("config: runs as root (empty User)", cfg.Config.User == "", cfg.Config.User)
-	ck("config: history has 3 steps", len(cfg.History) == 3, fmt.Sprint(len(cfg.History)))
-
-	sizes := layerSizes(path)
-	ck("layer size resolved", sizes["layer0.tar"] > 0, fmt.Sprint(sizes))
-
-	risks, entries, err := scanRisks(path, m)
-	ck("scan walked gzipped layer entries", err == nil && entries >= 6, fmt.Sprint(entries, err))
-	has := func(why string) bool {
-		for _, r := range risks {
-			if r.why == why {
+	im := rep.Images[0]
+	ck("one layer, read to its end", len(im.Layers) == 1 && im.Layers[0].Err == "" && im.Layers[0].Size > 0, fmt.Sprint(im.Layers))
+	ck("repo tag present", im.name() == "demo/owl:latest", im.name())
+	ck("config: architecture amd64", im.Arch == "amd64", im.Arch)
+	ck("config: runs as root (empty User)", im.Root, im.User)
+	ck("history: three steps, one with a secret", len(im.History) == 3 && im.History[1].Secret && !im.History[2].Secret, fmt.Sprint(im.History))
+	has := func(why, file string) bool {
+		for _, r := range im.Risks {
+			if r.Why == why && r.Path == file {
 				return true
 			}
 		}
 		return false
 	}
-	ck("detects SETUID binary", has("SETUID binary"), "")
-	ck("detects world-writable file", has("world-writable"), "")
-	ck("detects secret/credential file (.env)", has("secret/credential file"), "")
-	ck("detects credential file (id_rsa)", has("credential file") || has("ssh material"), "")
-	ck("detects shell history leak", has("shell history leak"), "")
+	ck("setuid program", has("SETUID binary", "/usr/bin/ping"), "")
+	ck("world-writable file", has("world-writable", "/tmp/scratch"), "")
+	ck("secret file", has("secret/credential file", "/app/.env"), "")
+	ck("private key", has("private key", "/root/.ssh/id_rsa"), "")
+	ck("shell history", has("shell history leak", "/root/.bash_history"), "")
 
 	fmt.Println()
 	if fail == 0 {

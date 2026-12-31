@@ -2,13 +2,14 @@ package main
 
 import (
 	"fmt"
-	"sort"
+	"strconv"
 	"strings"
 )
 
 func shortID(s string) string {
 	s = strings.TrimSuffix(s, "/layer.tar")
 	s = strings.TrimPrefix(s, "blobs/sha256/")
+	s = strings.TrimSuffix(s, ".tar")
 	if len(s) > 24 {
 		return s[:24] + "..."
 	}
@@ -37,82 +38,82 @@ func orDash(s string) string {
 // Renderers (shared by TUI + CLI)
 // ---------------------------------------------------------------------------
 
-func renderSummary(p string, m *manifestEntry, cfg imageConfig) {
+func renderSummary(im imageReport) {
 	okMsg("Image manifest loaded")
 	fmt.Println()
-	table([]string{"Field", "Value"}, [][]string{
-		{"Repo tags", orDash(strings.Join(m.RepoTags, ", "))},
-		{"Config blob", m.Config},
-		{"Layers", fmt.Sprintf("%d", len(m.Layers))},
-		{"Architecture", orDash(cfg.Architecture)},
-		{"OS", orDash(cfg.OS)},
-		{"Created", orDash(cfg.Created)},
-		{"User", orDash(cfg.Config.User)},
-		{"WorkingDir", orDash(cfg.Config.WorkingDir)},
-		{"Entrypoint", orDash(strings.Join(cfg.Config.Entrypoint, " "))},
-		{"Cmd", orDash(strings.Join(cfg.Config.Cmd, " "))},
-	})
-	if cfg.Config.User == "" || cfg.Config.User == "root" || cfg.Config.User == "0" {
+	table([]string{"Field", "Value"}, im.facts())
+	if im.ConfigErr != "" {
 		fmt.Println()
-		warnMsg("Image runs as ROOT (no USER set) — consider a non-root user.")
+		errMsg(im.ConfigErr)
+	} else if im.Root {
+		fmt.Println()
+		warnMsg(rootNote)
 	}
 }
 
-func renderLayers(p string, m *manifestEntry) {
-	sizes := layerSizes(p)
-	info(fmt.Sprintf("%d layer(s)", len(m.Layers)))
+func renderLayers(im imageReport) {
+	info(fmt.Sprintf("%d layer(s)", len(im.Layers)))
 	fmt.Println()
 	rows := [][]string{}
 	var total int64
-	for i, l := range m.Layers {
-		sz := sizes[strings.TrimPrefix(l, "./")]
-		total += sz
-		rows = append(rows, []string{fmt.Sprintf("%d", i+1), shortID(l), humanSize(sz)})
+	for i, l := range im.Layers {
+		total += l.Size
+		rows = append(rows, []string{strconv.Itoa(i + 1), shortID(l.Name), humanSize(l.Size), l.Err})
 	}
-	table([]string{"#", "Layer", "Size"}, rows)
+	table([]string{"#", "Layer", "Size", ""}, rows)
 	fmt.Println()
 	info("Total layer bytes: " + humanSize(total))
 }
 
-func renderHistory(cfg imageConfig) {
+func renderHistory(im imageReport) {
 	info("Build history (Dockerfile reconstruction)")
 	fmt.Println()
-	if len(cfg.History) == 0 {
+	if len(im.History) == 0 {
 		warnMsg("no history recorded in the image config")
 		return
 	}
-	for _, h := range cfg.History {
-		cmd := h.CreatedBy
-		cmd = strings.TrimPrefix(cmd, "/bin/sh -c #(nop) ")
-		cmd = strings.TrimPrefix(cmd, "/bin/sh -c ")
-		cmd = strings.TrimSpace(cmd)
+	for _, h := range im.History {
+		cmd := []rune(strings.Join(strings.Fields(h.Command), " "))
 		if len(cmd) > 100 {
-			cmd = cmd[:100] + "..."
+			cmd = append(cmd[:100], []rune("...")...)
 		}
-		fmt.Println("  " + col("▸", CY) + " " + col(cmd, W))
-		low := strings.ToLower(cmd)
-		if strings.Contains(low, "password") || strings.Contains(low, "secret") || strings.Contains(low, "token") || strings.Contains(low, "api_key") {
+		fmt.Println("  " + col("▸", CY) + " " + col(string(cmd), W))
+		if h.Secret {
 			warnMsg("    ^ possible secret in build layer")
 		}
 	}
 }
 
-func renderRisks(risks []risk, entries, nlayers int) {
-	info(fmt.Sprintf("Scanned %d file entries across %d layer(s)", entries, nlayers))
+func renderRisks(im imageReport) {
+	entries, unread := 0, 0
+	for _, l := range im.Layers {
+		entries += l.Entries
+		if l.Err != "" {
+			unread++
+			errMsg("Layer " + shortID(l.Name) + ": " + l.Err)
+		}
+	}
+	info(fmt.Sprintf("Scanned %d file entries across %d layer(s)", entries, len(im.Layers)-unread))
 	fmt.Println()
-	if len(risks) == 0 {
-		okMsg("No risky files detected.")
+	if len(im.Risks) == 0 {
+		if unread == 0 {
+			okMsg("No risky files detected.")
+		} else {
+			warnMsg("Nothing found in what could be read; the scan is not complete.")
+		}
 		return
 	}
-	sort.Slice(risks, func(i, j int) bool { return risks[i].why < risks[j].why })
 	rows := [][]string{}
-	for _, r := range risks {
+	for _, r := range im.Risks {
 		if len(rows) >= 300 {
 			break
 		}
-		rows = append(rows, []string{r.layer, r.why, r.path})
+		rows = append(rows, []string{strings.ToUpper(r.Severity), r.Why, r.Path, r.Layer})
 	}
-	table([]string{"Layer", "Risk", "Path"}, rows)
+	table([]string{"Severity", "Risk", "Path", "Layer"}, rows)
 	fmt.Println()
-	warnMsg(fmt.Sprintf("%d risky file(s) flagged.", len(risks)))
+	if n := len(im.Risks) - len(rows); n > 0 {
+		info(fmt.Sprintf("%d more: save the report with --output FILE", n))
+	}
+	warnMsg(fmt.Sprintf("%d risky file(s) flagged.", len(im.Risks)))
 }

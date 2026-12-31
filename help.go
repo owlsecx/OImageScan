@@ -98,18 +98,19 @@ func tuiHelp() {
 
 var owlHelpAbout = []string{
 	"OImageScan inspects a container image saved as a tarball (docker save -o img.tar IMAGE, or an OCI layout) without a Docker daemon. It reads the manifest and config, lists the layers with their sizes, reconstructs the build history (an approximate Dockerfile), and scans the contents of every layer for risky files.",
-	"The risky-file scan flags setuid/setgid binaries, world-writable files, secret and credential files (.env, *.pem, *.key, id_rsa, .netrc, .npmrc, .dockercfg), SSH material and leaked shell history. Everything is read with the Go standard library (tar + gzip + json).",
+	"The risky-file scan flags setuid/setgid binaries, world-writable files, secret and credential files (.env, .netrc, .npmrc, .dockercfg, private keys), SSH material and leaked shell history. Everything is read with the Go standard library (tar + gzip + json).",
 }
 
 var owlHelpFlow = []string{
-	"First export an image to a tar:  docker save -o app.tar your/image:tag . Then type an option number; the first one asks for the tar path and the rest reuse it. [H] opens this help, [0] or q quits.",
+	"First export an image to a tar:  docker save -o app.tar your/image:tag . Then type an option number; each one asks for the tar path; Enter keeps the last one. [H] opens this help, [0] or q quits.",
 }
 
 var owlHelpMenu = []owlHelpItem{
 	{"1", "Image summary: repo tags, config blob, layer count, architecture, OS, user, working dir, entrypoint and command. Warns if the image runs as root."},
 	{"2", "List layers: each layer's (shortened) digest and size, plus the total."},
 	{"3", "Build history: the reconstructed build steps from the image config, flagging any step whose command contains a password/secret/token/api_key."},
-	{"4", "Risky-file scan: walks the files inside every layer and flags setuid/setgid binaries, world-writable files, secrets, SSH keys and shell history."},
+	{"4", "Risky-file scan: walks the files inside every layer and flags setuid/setgid binaries, world-writable files, private keys, credential files, SSH material and shell history."},
+	{"5", "Save report: every section in one file; the ending chooses html, json, csv or txt."},
 }
 
 var owlHelpTips = []owlHelpItem{

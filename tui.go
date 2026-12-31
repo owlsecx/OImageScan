@@ -12,13 +12,16 @@ import (
 
 var imgPath string
 
+// askImage asks every time; Enter keeps the image of the last action.
 func askImage() bool {
+	label := "path to image tar (docker save -o img.tar ...)"
 	if imgPath != "" {
-		if _, err := os.Stat(imgPath); err == nil {
-			return true
-		}
+		label = "path to image tar (Enter = " + imgPath + ")"
 	}
-	p := strings.TrimSpace(prompt("path to image tar (docker save -o img.tar ...)"))
+	p := strings.TrimSpace(prompt(label))
+	if p == "" {
+		p = imgPath
+	}
 	if p == "" {
 		return false
 	}
@@ -30,47 +33,51 @@ func askImage() bool {
 	return true
 }
 
-func withImage(render func(m *manifestEntry, cfg imageConfig)) {
+func withImage(scan bool, render func(r *report)) {
 	clear()
 	banner()
-	if !askImage() {
-		pause()
-		return
+	if askImage() {
+		r, err := buildReport(imgPath, scan)
+		if err != nil {
+			errMsg(err.Error())
+		} else {
+			render(r)
+		}
 	}
-	m, err := loadManifest(imgPath)
-	if err != nil {
-		errMsg(err.Error())
-		pause()
-		return
-	}
-	cfg := loadConfig(imgPath, m)
-	clear()
-	banner()
-	render(m, cfg)
 	pause()
 }
 
-func doSummary() {
-	withImage(func(m *manifestEntry, cfg imageConfig) { header("Image Summary"); renderSummary(imgPath, m, cfg) })
+func eachImage(title string, show func(im imageReport)) func(r *report) {
+	return func(r *report) {
+		for _, im := range r.Images {
+			header(title)
+			if len(r.Images) > 1 {
+				info(im.name())
+			}
+			show(im)
+		}
+	}
 }
 
-func doLayers() {
-	withImage(func(m *manifestEntry, cfg imageConfig) { header("Layers"); renderLayers(imgPath, m) })
-}
+func doSummary() { withImage(false, eachImage("Image Summary", renderSummary)) }
 
-func doHistory() {
-	withImage(func(m *manifestEntry, cfg imageConfig) { header("Build History"); renderHistory(cfg) })
-}
+func doLayers() { withImage(false, eachImage("Layers", renderLayers)) }
 
-func doScan() {
-	withImage(func(m *manifestEntry, cfg imageConfig) {
-		header("Risky-File Scan")
-		risks, entries, err := scanRisks(imgPath, m)
-		if err != nil {
+func doHistory() { withImage(false, eachImage("Build History", renderHistory)) }
+
+func doScan() { withImage(true, eachImage("Risky-File Scan", renderRisks)) }
+
+func doSave() {
+	withImage(true, func(r *report) {
+		out := prompt("save report as (.html .json .csv .txt)")
+		if out == "" {
+			return
+		}
+		if err := save(r, "", out); err != nil {
 			errMsg(err.Error())
 			return
 		}
-		renderRisks(risks, entries, len(m.Layers))
+		okMsg("Report: " + out)
 	})
 }
 
@@ -102,6 +109,7 @@ func interactive() {
 			{"List layers", "layer digests with sizes"},
 			{"Build history", "Dockerfile reconstruction + secrets"},
 			{"Risky-file scan", "setuid / world-writable / secrets / ssh"},
+			{"Save report", "all sections as html · json · csv · txt"},
 		})
 		switch strings.ToLower(c) {
 		case "1":
@@ -112,10 +120,11 @@ func interactive() {
 			doHistory()
 		case "4":
 			doScan()
+		case "5":
+			doSave()
 		case "h", "help", "?":
 			tuiHelp()
 		case "0", "00", "q", "exit", "":
-			clear()
 			okMsg("Goodbye — owlsec.org")
 			return
 		default:

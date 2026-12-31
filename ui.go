@@ -157,7 +157,7 @@ const (
 	SUITE   = "Owl Container Suite"
 	TAGLINE = "Container Image / Layer Inspector"
 	SUBLINE = "docker save / OCI tar · manifest · layers · build history · risky-file scan"
-	VERSION = "1.0"
+	VERSION = "2.0.0"
 	AUTHOR  = "khaled.s.haddad"
 	WEBSITE = "owlsec.org"
 )
